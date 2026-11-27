@@ -1,3 +1,4 @@
+using System.Globalization;
 using Microsoft.Maui;
 using Microsoft.Maui.Animations;
 using Microsoft.Maui.Controls;
@@ -152,7 +153,7 @@ public class TokenRaceTests
 			? StartAnimationWithOwnRunAbort(view, animation, firstTarget, 2000, firstToken)
 			: StartAnimation(view, animation, firstTarget, 2000, firstToken);
 
-		// A few frames, so first has written a mid value that is not the start or the end.
+		// One frame about 100 ms in, so first holds a mid value that is neither the start nor the end.
 		Thread.Sleep(100);
 		ticker.Fire();
 
@@ -200,7 +201,7 @@ public class TokenRaceTests
 	}
 
 	static string Describe(Animation animation, Outcome o) =>
-		$"{animation} secondCancelled={o.SecondReportedCancelled} secondDoneWithoutAFrame={o.SecondCompletedBeforeFirstFrame} finalValue={o.FinalValue:0.###} target={o.Target:0.###}";
+		string.Create(CultureInfo.InvariantCulture, $"{animation} secondCancelled={o.SecondReportedCancelled} secondDoneWithoutAFrame={o.SecondCompletedBeforeFirstFrame} finalValue={o.FinalValue:0.###} target={o.Target:0.###}");
 
 	static void AssertBug(Animation animation)
 	{
@@ -234,4 +235,52 @@ public class TokenRaceTests
 	[Fact] public void Fix_Fade_OwnRunAbort() => AssertClean("FIX", Animation.Fade, Run(Animation.Fade, Cancel.OffUiThread, ownRunAbort: true));
 
 	[Fact] public void Fix_Translate_OwnRunAbort() => AssertClean("FIX", Animation.Translate, Run(Animation.Translate, Cancel.OffUiThread, ownRunAbort: true));
+
+	enum Guard { None, OwnRunAbort }
+
+	// No second run: the queued abort is the only thing that can end first, so a guard that never aborts leaves first running.
+	static void RunLive(string label, Animation animation, Guard guard)
+	{
+		var uiDispatcher = new QueuedUiDispatcher();
+		DispatcherProvider.SetCurrent(uiDispatcher);
+
+		var ticker = new ManualTicker();
+		using var animationManager = new AnimationManager(ticker);
+		var view = new BoxView();
+		((Element)view).Handler = new Handler(new Context(new Services(animationManager)));
+
+		var start = animation == Animation.Fade ? 1d : 0d;
+		var target = animation == Animation.Fade ? 0d : 100d;
+		if (animation == Animation.Fade)
+			view.Opacity = 1;
+
+		using var cts = new CancellationTokenSource();
+		var first = guard == Guard.OwnRunAbort
+			? StartAnimationWithOwnRunAbort(view, animation, target, 2000, cts.Token)
+			: StartAnimation(view, animation, target, 2000, cts.Token);
+
+		Thread.Sleep(100);
+		ticker.Fire();
+		Assert.False(first.IsCompleted, "first should still be running before the cancel");
+
+		CancelOnAnotherThread(cts);
+		Assert.Equal(1, uiDispatcher.PendingCount);
+		Assert.False(first.IsCompleted, "the abort must still be queued");
+
+		uiDispatcher.Pump();
+
+		Assert.True(first.IsCompleted, "first should end on the pump that drains the queued abort, without another frame");
+		Assert.True(first.Result, "first should report cancelled");
+		var value = ReadValue(view, animation);
+		var low = Math.Min(start, target);
+		var high = Math.Max(start, target);
+		Assert.True(value > low + 0.001 && value < high - 0.001, $"value {value} should stay strictly between {start} and {target}");
+		WriteMarker(string.Create(CultureInfo.InvariantCulture, $"MARKER {label} {animation} firstCancelled=True endedOnPump=True value={value:0.###} start={start:0.###} target={target:0.###}"));
+	}
+
+	[Fact] public void ControlLive_Fade_QueuedAbortEndsFirst() => RunLive("CONTROL-LIVE", Animation.Fade, Guard.None);
+
+	[Fact] public void FixLive_Fade_OwnRunAbortEndsFirst() => RunLive("FIX-LIVE", Animation.Fade, Guard.OwnRunAbort);
+
+	[Fact] public void FixLive_Translate_OwnRunAbortEndsFirst() => RunLive("FIX-LIVE", Animation.Translate, Guard.OwnRunAbort);
 }

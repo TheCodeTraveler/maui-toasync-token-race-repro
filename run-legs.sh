@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Runs each leg on its own and checks the exit code AND the marker line, so a leg that did not run cannot pass.
 set -u
-dotnet build tests || exit 1
+if [ -z "${CI:-}" ]; then dotnet build tests || exit 1; fi
 export RESULTS_DIR="$PWD/results"
 rm -rf results
 mkdir -p results
@@ -31,6 +31,10 @@ run_leg control-ui-translate Control_Translate_CancelledOnUiThread "MARKER CONTR
 run_leg control-no-token  Control_Fade_NeverCancelled            "MARKER CONTROL-NOTOKEN Fade secondCancelled=False secondDoneWithoutAFrame=False" "FadeToAsync, first has no token: newer run reaches its target"
 run_leg fix-fade          Fix_Fade_OwnRunAbort                   "MARKER FIX Fade secondCancelled=False secondDoneWithoutAFrame=False"         "FadeToAsync, $fix"
 run_leg fix-translate     Fix_Translate_OwnRunAbort              "MARKER FIX Translate secondCancelled=False secondDoneWithoutAFrame=False"    "TranslateToAsync, $fix"
+live="cancel off the UI thread, no second run: first ends on the pump that drains the queued abort, value strictly between start and target"
+run_leg control-live-fade ControlLive_Fade_QueuedAbortEndsFirst "MARKER CONTROL-LIVE Fade firstCancelled=True endedOnPump=True" "FadeToAsync, MAUI as shipped, $live"
+run_leg fix-live-fade     FixLive_Fade_OwnRunAbortEndsFirst "MARKER FIX-LIVE Fade firstCancelled=True endedOnPump=True" "FadeToAsync, own-run abort, $live"
+run_leg fix-live-translate FixLive_Translate_OwnRunAbortEndsFirst "MARKER FIX-LIVE Translate firstCancelled=True endedOnPump=True" "TranslateToAsync, own-run abort, $live"
 
 cat results/summary.md
 exit $fail
