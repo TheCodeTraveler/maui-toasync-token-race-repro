@@ -1,0 +1,64 @@
+name: repro
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_NOLOGO: 'true'
+  DOTNET_CLI_TELEMETRY_OPTOUT: 'true'
+
+jobs:
+  token-race:
+    name: bug, control and fix legs (no device)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup .NET SDK from global.json
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+
+      - name: Restore tests
+        run: dotnet restore tests
+
+      - name: Build tests
+        run: dotnet build tests --no-restore
+
+      - name: Run bug, control and fix legs
+        run: ./run-legs.sh
+
+      - name: Assert every leg ran and matched
+        if: always()
+        run: |
+          test -f results/summary.md || { echo "No summary: legs did not run"; exit 1; }
+          test "$(grep -c '| OK |' results/summary.md)" -eq 7 || { echo "Expected 7 OK legs"; exit 1; }
+          test "$(grep -c '^MARKER ' results/markers.txt)" -eq 7 || { echo "Expected 7 marker lines"; exit 1; }
+
+      - name: Write job summary
+        if: always()
+        run: |
+          {
+            echo "## *ToAsync token race (Microsoft.Maui.Controls 11.0.10)"
+            echo "Green means the bug legs showed the bug AND the control and fix legs were clean."
+            echo
+            cat results/summary.md 2>/dev/null || echo "No results produced"
+            echo
+            echo "### Marker lines"
+            echo '```'
+            cat results/markers.txt 2>/dev/null || echo "No markers recorded"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: results
+          path: results/
