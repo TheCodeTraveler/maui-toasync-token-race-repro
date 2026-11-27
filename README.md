@@ -40,7 +40,7 @@ Trigger, on the UI thread: start `first` with a token, cancel the token from ano
 
 CI: https://github.com/TheCodeTraveler/maui-toasync-token-race-repro/actions/runs/45940702961 (green = every bug leg shows the bug and every control and fix leg is clean)
 
-Upstream issue: (to be filed). Related: dotnet/maui#40535 (same animation code), dotnet/maui#29628 (an abort loop in the same code).
+Upstream issue: https://github.com/dotnet/maui/issues/40688. Related: dotnet/maui#40535 (same animation code), dotnet/maui#29628 (an abort loop in the same code).
 
 ## Root cause and recommended fix
 
